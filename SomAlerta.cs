@@ -15,23 +15,43 @@ namespace BotaoAlerta
         private const int Repeticoes = 5;
         private static readonly double[] Tons = { 960, 720 }; // Hz
 
-        private readonly SoundPlayer _player;
+        private SoundPlayer _player;
 
-        public SomAlerta()
-        {
-            _player = new SoundPlayer(GerarWav());
-            _player.Load();
-        }
+        /// <summary>De 0 (mudo) a 100. Vale só para este aplicativo.</summary>
+        public int Volume { get; set; } = 100;
 
         /// <summary>Toca sem travar a tela. Se já estiver tocando, recomeça.</summary>
-        public void Tocar() => _player.Play();
+        public void Tocar() => Reproduzir(Repeticoes);
 
-        public void Dispose() => _player.Dispose();
+        /// <summary>Amostra curta, para ouvir o volume escolhido.</summary>
+        public void Testar() => Reproduzir(1);
 
-        internal static MemoryStream GerarWav()
+        public void Dispose() => Parar();
+
+        private void Reproduzir(int repeticoes)
+        {
+            Parar();
+            if (Volume <= 0) return;
+
+            _player = new SoundPlayer(GerarWav(Volume, repeticoes));
+            _player.Play();
+        }
+
+        private void Parar()
+        {
+            _player?.Stop();
+            _player?.Dispose();
+            _player = null;
+        }
+
+        internal static MemoryStream GerarWav(int volume, int repeticoes)
         {
             var amostrasPorTom = (int)(TaxaAmostragem * DuracaoTom);
-            var bytesDados = amostrasPorTom * Tons.Length * Repeticoes * sizeof(short);
+            var bytesDados = amostrasPorTom * Tons.Length * repeticoes * sizeof(short);
+
+            // Curva quadrática: o ouvido não é linear, assim o controle parece uniforme.
+            var fracao = Math.Max(0, Math.Min(100, volume)) / 100.0;
+            var ganho = 1.3 * fracao * fracao;
 
             var stream = new MemoryStream();
             var w = new BinaryWriter(stream);
@@ -51,7 +71,7 @@ namespace BotaoAlerta
             w.Write(bytesDados);
 
             const int rampa = TaxaAmostragem / 200; // 5 ms, evita estalos entre os tons
-            for (var r = 0; r < Repeticoes; r++)
+            for (var r = 0; r < repeticoes; r++)
             {
                 foreach (var tom in Tons)
                 {
@@ -60,9 +80,9 @@ namespace BotaoAlerta
                         var fase = 2 * Math.PI * tom * i / TaxaAmostragem;
                         // O terceiro harmônico deixa o som mais áspero e fácil de notar.
                         var onda = 0.75 * Math.Sin(fase) + 0.25 * Math.Sin(3 * fase);
-                        // Pico da onda é 0,71; com o ganho de 1,3 fica alto sem distorcer.
-                        var volume = Math.Min(1.0, Math.Min(i, amostrasPorTom - 1 - i) / (double)rampa);
-                        w.Write((short)(onda * volume * 1.3 * short.MaxValue));
+                        // Pico da onda é 0,71; com o ganho máximo de 1,3 fica alto sem distorcer.
+                        var envelope = Math.Min(1.0, Math.Min(i, amostrasPorTom - 1 - i) / (double)rampa);
+                        w.Write((short)(onda * envelope * ganho * short.MaxValue));
                     }
                 }
             }

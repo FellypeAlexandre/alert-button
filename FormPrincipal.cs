@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.IO;
 using System.Net.Sockets;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace BotaoAlerta
@@ -9,68 +10,171 @@ namespace BotaoAlerta
     internal sealed class FormPrincipal : Form
     {
         private static readonly Color Vermelho = Color.FromArgb(200, 30, 30);
+        private static readonly Color Fundo = Color.FromArgb(245, 246, 248);
+        private static readonly Color Texto = Color.FromArgb(35, 38, 45);
+        private static readonly Color TextoSuave = Color.FromArgb(105, 110, 120);
 
         private readonly RegistroLog _log = new RegistroLog();
-        private readonly SomAlerta _som = new SomAlerta();
+        private readonly SomAlerta _som = new SomAlerta { Volume = Preferencias.LerVolume() };
         private readonly RedeAlerta _rede = new RedeAlerta();
-        private readonly Label _status;
+        private readonly EventWaitHandle _pedidoParaAbrir;
+        private RegisteredWaitHandle _esperaParaAbrir;
 
-        public FormPrincipal()
+        private readonly Label _status;
+        private readonly Label _valorVolume;
+        private readonly TrackBar _volume;
+        private readonly NotifyIcon _bandeja;
+
+        private bool _sair;
+        private bool _avisouBandeja;
+        private int _volumeTestado;
+
+        public FormPrincipal(EventWaitHandle pedidoParaAbrir)
         {
+            _pedidoParaAbrir = pedidoParaAbrir;
+
             SuspendLayout();
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
             Text = "Botão de Alerta";
-            ClientSize = new Size(380, 346);
+            ClientSize = new Size(340, 456);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            BackColor = Color.White;
+            BackColor = Fundo;
+            ForeColor = Texto;
             Font = new Font("Segoe UI", 10F);
+            Icon = Icones.Criar();
 
-            var botaoAlerta = new Button
+            var titulo = new Label
+            {
+                Text = "Botão de Alerta",
+                Font = new Font("Segoe UI Semibold", 15F),
+                Location = new Point(20, 16),
+                Size = new Size(300, 30),
+                TextAlign = ContentAlignment.MiddleCenter
+            };
+
+            var subtitulo = new Label
+            {
+                Text = "Toca a sirene em todos os PCs da rede",
+                Font = new Font("Segoe UI", 9F),
+                ForeColor = TextoSuave,
+                Location = new Point(20, 46),
+                Size = new Size(300, 20),
+                TextAlign = ContentAlignment.MiddleCenter
+            };
+
+            var botaoAlerta = new BotaoRedondo
             {
                 Text = "ALERTA",
-                Location = new Point(20, 20),
-                Size = new Size(340, 220),
-                Font = new Font("Segoe UI", 34F, FontStyle.Bold),
+                Location = new Point(77, 78),
+                Size = new Size(186, 186),
+                Font = new Font("Segoe UI", 22F, FontStyle.Bold),
                 BackColor = Vermelho,
-                ForeColor = Color.White,
-                FlatStyle = FlatStyle.Flat,
-                Cursor = Cursors.Hand
+                ForeColor = Color.White
             };
-            botaoAlerta.FlatAppearance.BorderSize = 0;
-            botaoAlerta.FlatAppearance.MouseOverBackColor = Color.FromArgb(220, 45, 45);
-            botaoAlerta.FlatAppearance.MouseDownBackColor = Color.FromArgb(150, 15, 15);
             botaoAlerta.Click += AoClicarAlerta;
 
             _status = new Label
             {
                 Text = "Pronto.",
-                Location = new Point(20, 250),
-                Size = new Size(340, 42),
+                Location = new Point(20, 272),
+                Size = new Size(300, 42),
                 TextAlign = ContentAlignment.MiddleCenter,
-                ForeColor = Color.FromArgb(70, 70, 70)
+                ForeColor = TextoSuave
             };
+
+            var cartaoVolume = new Panel
+            {
+                Location = new Point(20, 322),
+                Size = new Size(300, 76),
+                BackColor = Color.White
+            };
+
+            var rotuloVolume = new Label
+            {
+                Text = "Volume",
+                Location = new Point(12, 8),
+                Size = new Size(150, 20)
+            };
+
+            _valorVolume = new Label
+            {
+                Location = new Point(188, 8),
+                Size = new Size(100, 20),
+                TextAlign = ContentAlignment.TopRight,
+                ForeColor = TextoSuave
+            };
+
+            _volume = new TrackBar
+            {
+                Minimum = 0,
+                Maximum = 100,
+                SmallChange = 5,
+                LargeChange = 10,
+                TickStyle = TickStyle.None,
+                AutoSize = false,
+                Location = new Point(4, 34),
+                Size = new Size(292, 34),
+                BackColor = Color.White,
+                Value = _som.Volume,
+                AccessibleName = "Volume"
+            };
+            _volumeTestado = _som.Volume;
+            MostrarVolume();
+            _volume.ValueChanged += AoMudarVolume;
+            _volume.MouseUp += (s, e) => TestarVolume();
+            _volume.KeyUp += (s, e) => TestarVolume();
+
+            cartaoVolume.Controls.Add(rotuloVolume);
+            cartaoVolume.Controls.Add(_valorVolume);
+            cartaoVolume.Controls.Add(_volume);
 
             var baixarLog = new Button
             {
                 Text = "Baixar log",
-                Location = new Point(125, 298),
-                Size = new Size(130, 32),
-                UseVisualStyleBackColor = true
+                Location = new Point(100, 410),
+                Size = new Size(140, 32),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.White,
+                Cursor = Cursors.Hand
             };
+            baixarLog.FlatAppearance.BorderColor = Color.FromArgb(210, 213, 219);
+            baixarLog.FlatAppearance.MouseOverBackColor = Color.FromArgb(236, 238, 242);
             baixarLog.Click += AoBaixarLog;
 
+            Controls.Add(titulo);
+            Controls.Add(subtitulo);
             Controls.Add(botaoAlerta);
             Controls.Add(_status);
+            Controls.Add(cartaoVolume);
             Controls.Add(baixarLog);
             ResumeLayout(false);
+
+            var menu = new ContextMenuStrip();
+            menu.Items.Add("Abrir", null, (s, e) => Abrir());
+            menu.Items.Add("Sair", null, (s, e) => Sair());
+
+            _bandeja = new NotifyIcon
+            {
+                Icon = Icon,
+                Text = "Botão de Alerta",
+                ContextMenuStrip = menu,
+                Visible = true
+            };
+            _bandeja.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) Abrir(); };
+            _bandeja.BalloonTipClicked += (s, e) => Abrir();
         }
 
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
+
+            // Abrir o .exe de novo traz esta janela de volta.
+            _esperaParaAbrir = ThreadPool.RegisterWaitForSingleObject(_pedidoParaAbrir,
+                (estado, expirou) => NaTela(Abrir), null, Timeout.Infinite, executeOnlyOnce: false);
+
             _rede.AlertaRecebido += AoReceberAlerta;
             try
             {
@@ -79,6 +183,60 @@ namespace BotaoAlerta
             catch (SocketException)
             {
                 MostrarErro($"Porta {RedeAlerta.Porta} indisponível: este PC não receberá alertas.");
+            }
+        }
+
+        // Fechar ou minimizar só esconde: o aplicativo continua recebendo alertas.
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (!_sair && e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true;
+                Esconder();
+            }
+            base.OnFormClosing(e);
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (WindowState == FormWindowState.Minimized && _bandeja != null) Esconder();
+        }
+
+        private void Esconder()
+        {
+            Hide();
+            if (_avisouBandeja) return;
+
+            _avisouBandeja = true;
+            _bandeja.ShowBalloonTip(5000, "Botão de Alerta",
+                "Continua ativo em segundo plano. Clique no ícone perto do relógio para abrir.",
+                ToolTipIcon.Info);
+        }
+
+        private void Abrir()
+        {
+            Show();
+            WindowState = FormWindowState.Normal;
+            Activate();
+        }
+
+        private void Sair()
+        {
+            _sair = true;
+            Close();
+        }
+
+        /// <summary>Executa na thread da tela uma ação vinda de outra thread.</summary>
+        private void NaTela(Action acao)
+        {
+            try
+            {
+                BeginInvoke(acao);
+            }
+            catch (InvalidOperationException)
+            {
+                // A janela fechou enquanto o aviso chegava.
             }
         }
 
@@ -98,19 +256,34 @@ namespace BotaoAlerta
 
         private void AoReceberAlerta(string usuario, string computador)
         {
-            try
+            NaTela(() =>
             {
-                BeginInvoke(new Action(() =>
-                {
-                    _som.Tocar();
-                    if (Registrar("Recebido", usuario, computador))
-                        MostrarStatus($"Alerta de {usuario} ({computador}) às {DateTime.Now:HH:mm:ss}");
-                }));
-            }
-            catch (InvalidOperationException)
-            {
-                // A janela fechou enquanto o alerta chegava.
-            }
+                _som.Tocar();
+                // Notificação do Windows: aparece mesmo com a janela escondida.
+                _bandeja.ShowBalloonTip(10000, "ALERTA", $"{usuario} ({computador})", ToolTipIcon.Warning);
+                if (Registrar("Recebido", usuario, computador))
+                    MostrarStatus($"Alerta de {usuario} ({computador}) às {DateTime.Now:HH:mm:ss}");
+            });
+        }
+
+        private void AoMudarVolume(object sender, EventArgs e)
+        {
+            _som.Volume = _volume.Value;
+            Preferencias.SalvarVolume(_volume.Value);
+            MostrarVolume();
+        }
+
+        private void MostrarVolume()
+        {
+            _valorVolume.Text = _volume.Value == 0 ? "Mudo" : _volume.Value + "%";
+        }
+
+        private void TestarVolume()
+        {
+            if (_volume.Value == _volumeTestado) return;
+
+            _volumeTestado = _volume.Value;
+            _som.Testar();
         }
 
         private void AoBaixarLog(object sender, EventArgs e)
@@ -153,7 +326,7 @@ namespace BotaoAlerta
 
         private void MostrarStatus(string texto)
         {
-            _status.ForeColor = Color.FromArgb(70, 70, 70);
+            _status.ForeColor = TextoSuave;
             _status.Text = texto;
         }
 
@@ -167,6 +340,10 @@ namespace BotaoAlerta
         {
             if (disposing)
             {
+                _esperaParaAbrir?.Unregister(null);
+                _bandeja.Visible = false; // senão o ícone fica "fantasma" na bandeja
+                _bandeja.ContextMenuStrip.Dispose();
+                _bandeja.Dispose();
                 _rede.Dispose();
                 _som.Dispose();
             }

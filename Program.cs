@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -12,18 +13,23 @@ namespace BotaoAlerta
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
-            // Só uma janela por usuário: duas abertas duplicariam o som e o log.
+            // Só uma instância por usuário: duas abertas duplicariam o som e o log.
+            using (var abrir = new EventWaitHandle(false, EventResetMode.AutoReset, "BotaoAlerta.Abrir"))
             using (new Mutex(true, "BotaoAlerta.InstanciaUnica", out var primeira))
             {
                 if (!primeira)
                 {
-                    MessageBox.Show("O Botão de Alerta já está aberto.", "Botão de Alerta",
-                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    // Já está rodando (talvez escondido na bandeja): pede para mostrar a janela.
+                    AllowSetForegroundWindow(-1);
+                    abrir.Set();
                     return;
                 }
 
-                Application.Run(new FormPrincipal());
+                Application.Run(new FormPrincipal(abrir));
             }
         }
+
+        [DllImport("user32.dll")]
+        private static extern bool AllowSetForegroundWindow(int idProcesso);
     }
 }

@@ -8,7 +8,9 @@ Cada alerta fica registrado em um log, que pode ser baixado pela própria tela.
 
 1. Baixe o `BotaoAlerta.exe` na página de **Releases** e abra em cada computador. Não precisa instalar.
 2. Na primeira vez, o Windows pergunta sobre o firewall. **Permita o acesso em redes privadas**, senão o computador não recebe os alertas.
-3. Deixe o aplicativo aberto. Ele pode ficar minimizado; se for fechado, o computador deixa de receber alertas.
+3. Deixe o aplicativo rodando. Fechar ou minimizar a janela só a esconde: ele continua em segundo plano, com um ícone perto do relógio (ou dentro da setinha `^` da barra de tarefas). Clique no ícone para abrir de novo. Para encerrar de verdade, clique com o botão direito no ícone e escolha **Sair**; a partir daí o computador deixa de receber alertas.
+
+O controle de **Volume** ajusta só a sirene deste computador e fica salvo para a próxima vez. O volume geral do Windows continua valendo por cima dele.
 
 Para abrir junto com o Windows, pressione `Win + R`, digite `shell:startup` e coloque um atalho do aplicativo na pasta que abrir.
 
@@ -58,8 +60,11 @@ git push origin v1.0.0
 
 | Arquivo | Função |
 | --- | --- |
-| `FormPrincipal.cs` | Tela: botão, status e download do log |
+| `FormPrincipal.cs` | Tela, ícone na bandeja, volume e download do log |
+| `BotaoRedondo.cs` | Desenho do botão circular |
+| `Icones.cs` | Ícone da janela e da bandeja |
+| `Preferencias.cs` | Volume salvo entre uma abertura e outra |
 | `RedeAlerta.cs` | Envio e recebimento dos alertas na rede |
 | `SomAlerta.cs` | Geração e reprodução da sirene |
 | `RegistroLog.cs` | Gravação e exportação do log |
-| `Program.cs` | Inicialização e bloqueio de segunda instância |
+| `Program.cs` | Inicialização; abrir de novo mostra a janela já em execução |
