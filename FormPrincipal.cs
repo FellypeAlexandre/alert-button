@@ -153,17 +153,21 @@ namespace BotaoAlerta
             ResumeLayout(false);
 
             var menu = new ContextMenuStrip();
+            var tocar = menu.Items.Add("Tocar alerta", null, AoClicarAlerta);
+            tocar.Font = new Font(tocar.Font, FontStyle.Bold); // negrito: é a ação do clique no ícone
+            menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Abrir", null, (s, e) => Abrir());
             menu.Items.Add("Sair", null, (s, e) => Sair());
 
             _bandeja = new NotifyIcon
             {
                 Icon = Icon,
-                Text = "Botão de Alerta",
+                Text = "Botão de Alerta: clique para tocar",
                 ContextMenuStrip = menu,
                 Visible = true
             };
-            _bandeja.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) Abrir(); };
+            // Clique esquerdo toca na hora, sem abrir a janela. Clique duplo conta como um só.
+            _bandeja.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) AoClicarAlerta(s, e); };
             _bandeja.BalloonTipClicked += (s, e) => Abrir();
         }
 
@@ -210,7 +214,7 @@ namespace BotaoAlerta
 
             _avisouBandeja = true;
             _bandeja.ShowBalloonTip(5000, "Botão de Alerta",
-                "Continua ativo em segundo plano. Clique no ícone perto do relógio para abrir.",
+                "Continua ativo em segundo plano. Clique no ícone perto do relógio para TOCAR o alerta; botão direito para abrir.",
                 ToolTipIcon.Info);
         }
 
@@ -250,8 +254,12 @@ namespace BotaoAlerta
             if (gravou) MostrarStatus($"Alerta enviado às {DateTime.Now:HH:mm:ss}");
 
             var enviado = await _rede.EnviarAsync(usuario, computador);
-            if (!enviado && gravou && !IsDisposed)
-                MostrarErro("Sem rede: o alerta tocou só neste PC.");
+            if (enviado || IsDisposed) return;
+
+            const string semRede = "Sem rede: o alerta tocou só neste PC.";
+            if (gravou) MostrarErro(semRede);
+            // Tocou pela bandeja: com a janela escondida, o erro só aparece em notificação.
+            if (!Visible) _bandeja.ShowBalloonTip(10000, Text, semRede, ToolTipIcon.Error);
         }
 
         private void AoReceberAlerta(string usuario, string computador)
