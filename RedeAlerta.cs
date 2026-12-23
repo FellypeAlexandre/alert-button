@@ -1,0 +1,146 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace BotaoAlerta
+{
+    /// <summary>
+    /// Envia e recebe alertas entre os PCs da mesma rede local (broadcast UDP), sem servidor.
+    /// </summary>
+    internal sealed class RedeAlerta : IDisposable
+    {
+        public const int Porta = 45800;
+
+        private const string Assinatura = "BotaoAlerta/1";
+        private const int Tentativas = 3; // UDP pode perder pacotes; repetidos são ignorados pelo id
+
+        private readonly object _trava = new object();
+        private readonly Queue<string> _idsVistos = new Queue<string>();
+        private Socket _receptor;
+        private volatile bool _encerrado;
+
+        /// <summary>Usuário e computador de quem alertou. Chamado fora da thread da tela.</summary>
+        public event Action<string, string> AlertaRecebido;
+
+        /// <summary>Começa a escutar. Lança SocketException se a porta não puder ser aberta.</summary>
+        public void Iniciar()
+        {
+            _receptor = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+            _receptor.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+            _receptor.Bind(new IPEndPoint(IPAddress.Any, Porta));
+
+            new Thread(Escutar) { IsBackground = true, Name = "Receptor de alertas" }.Start();
+        }
+
+        /// <summary>Envia o alerta. Retorna false se não houver rede disponível.</summary>
+        public async Task<bool> EnviarAsync(string usuario, string computador)
+        {
+            var id = Guid.NewGuid().ToString("N");
+            JaVisto(id); // marca como visto para ignorar o próprio alerta quando ele voltar
+
+            var dados = Encoding.UTF8.GetBytes(string.Join("\n", Assinatura, id, usuario, computador));
+            var enviado = false;
+
+            for (var i = 0; i < Tentativas; i++)
+            {
+                if (i > 0) await Task.Delay(100).ConfigureAwait(false);
+
+                foreach (var destino in EnderecosBroadcast())
+                    enviado |= Transmitir(dados, destino);
+            }
+
+            return enviado;
+        }
+
+        private static bool Transmitir(byte[] dados, IPAddress destino)
+        {
+            try
+            {
+                using (var s = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp))
+                {
+                    s.EnableBroadcast = true;
+                    s.SendTo(dados, new IPEndPoint(destino, Porta));
+                    return true;
+                }
+            }
+            catch (SocketException)
+            {
+                return false; // esta placa falhou; as outras ainda podem funcionar
+            }
+        }
+
+        private void Escutar()
+        {
+            var buffer = new byte[1024];
+            while (!_encerrado)
+            {
+                try
+                {
+                    EndPoint origem = new IPEndPoint(IPAddress.Any, 0);
+                    var tamanho = _receptor.ReceiveFrom(buffer, ref origem);
+                    Processar(Encoding.UTF8.GetString(buffer, 0, tamanho));
+                }
+                catch (ObjectDisposedException)
+                {
+                    return;
+                }
+                catch (SocketException)
+                {
+                    // Pacote inválido ou rede instável: continua escutando.
+                    if (!_encerrado) Thread.Sleep(200);
+                }
+            }
+        }
+
+        private void Processar(string mensagem)
+        {
+            var partes = mensagem.Split('\n');
+            if (partes.Length != 4 || partes[0] != Assinatura || JaVisto(partes[1])) return;
+
+            AlertaRecebido?.Invoke(partes[2], partes[3]);
+        }
+
+        private bool JaVisto(string id)
+        {
+            lock (_trava)
+            {
+                if (_idsVistos.Contains(id)) return true;
+
+                _idsVistos.Enqueue(id);
+                if (_idsVistos.Count > 200) _idsVistos.Dequeue();
+                return false;
+            }
+        }
+
+        /// <summary>Endereço de broadcast de cada placa ativa (cabo, Wi-Fi, VPN...).</summary>
+        private static List<IPAddress> EnderecosBroadcast()
+        {
+            return NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == OperationalStatus.Up
+                         && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+                .SelectMany(n => n.GetIPProperties().UnicastAddresses)
+                .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork && a.IPv4Mask != null)
+                .Select(a => Broadcast(a.Address, a.IPv4Mask))
+                .Distinct()
+                .ToList();
+        }
+
+        internal static IPAddress Broadcast(IPAddress ip, IPAddress mascara)
+        {
+            var m = mascara.GetAddressBytes();
+            return new IPAddress(ip.GetAddressBytes().Select((b, i) => (byte)(b | ~m[i])).ToArray());
+        }
+
+        public void Dispose()
+        {
+            _encerrado = true;
+            _receptor?.Close();
+        }
+    }
+}
