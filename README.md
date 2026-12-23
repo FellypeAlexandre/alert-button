@@ -8,7 +8,9 @@ Cada alerta fica registrado em um log, que pode ser baixado pela própria tela.
 
 1. Baixe o `BotaoAlerta.exe` na página de **Releases** e abra em cada computador. Não precisa instalar.
 2. Na primeira vez, o Windows pergunta sobre o firewall. **Permita o acesso em redes privadas**, senão o computador não recebe os alertas.
-3. Deixe o aplicativo rodando. Fechar ou minimizar a janela só a esconde: ele continua em segundo plano, com um ícone perto do relógio (ou dentro da setinha `^` da barra de tarefas). Clique no ícone para abrir de novo. Para encerrar de verdade, clique com o botão direito no ícone e escolha **Sair**; a partir daí o computador deixa de receber alertas.
+3. Deixe o aplicativo rodando. Fechar ou minimizar a janela só a esconde: ele continua em segundo plano, com um ícone perto do relógio (ou dentro da setinha `^` da barra de tarefas). **Clicar no ícone toca o alerta na hora**, sem abrir a janela. Clicando com o botão direito aparecem **Tocar alerta**, **Abrir** e **Sair**. Para encerrar de verdade, escolha **Sair**; a partir daí o computador deixa de receber alertas.
+
+Para deixar o ícone sempre visível ao lado do ícone da internet, clique na setinha `^` e arraste o ícone vermelho para a barra de tarefas.
 
 O controle de **Volume** ajusta só a sirene deste computador e fica salvo para a próxima vez. O volume geral do Windows continua valendo por cima dele.
 
