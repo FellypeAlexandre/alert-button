@@ -24,6 +24,7 @@ namespace BotaoAlerta
         private readonly Label _valorVolume;
         private readonly TrackBar _volume;
         private readonly NotifyIcon _bandeja;
+        private FormSobreposto _sobreposto;
 
         private bool _sair;
         private bool _avisouBandeja;
@@ -134,8 +135,8 @@ namespace BotaoAlerta
             var baixarLog = new Button
             {
                 Text = "Baixar log",
-                Location = new Point(100, 410),
-                Size = new Size(140, 32),
+                Location = new Point(20, 410),
+                Size = new Size(144, 32),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = Color.White,
                 Cursor = Cursors.Hand
@@ -144,12 +145,26 @@ namespace BotaoAlerta
             baixarLog.FlatAppearance.MouseOverBackColor = Color.FromArgb(236, 238, 242);
             baixarLog.Click += AoBaixarLog;
 
+            var modoFlutuante = new Button
+            {
+                Text = "Modo flutuante",
+                Location = new Point(176, 410),
+                Size = new Size(144, 32),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.White,
+                Cursor = Cursors.Hand
+            };
+            modoFlutuante.FlatAppearance.BorderColor = Color.FromArgb(210, 213, 219);
+            modoFlutuante.FlatAppearance.MouseOverBackColor = Color.FromArgb(236, 238, 242);
+            modoFlutuante.Click += (s, e) => EntrarModoSobreposto();
+
             Controls.Add(titulo);
             Controls.Add(subtitulo);
             Controls.Add(botaoAlerta);
             Controls.Add(_status);
             Controls.Add(cartaoVolume);
             Controls.Add(baixarLog);
+            Controls.Add(modoFlutuante);
             ResumeLayout(false);
 
             var menu = new ContextMenuStrip();
@@ -157,6 +172,7 @@ namespace BotaoAlerta
             tocar.Font = new Font(tocar.Font, FontStyle.Bold); // negrito: é a ação do clique no ícone
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Abrir", null, (s, e) => Abrir());
+            menu.Items.Add("Modo flutuante", null, (s, e) => EntrarModoSobreposto());
             menu.Items.Add("Sair", null, (s, e) => Sair());
 
             _bandeja = new NotifyIcon
@@ -220,9 +236,24 @@ namespace BotaoAlerta
 
         private void Abrir()
         {
+            _sobreposto?.Hide();
             Show();
             WindowState = FormWindowState.Normal;
             Activate();
+        }
+
+        private void EntrarModoSobreposto()
+        {
+            if (_sobreposto is null || _sobreposto.IsDisposed)
+            {
+                _sobreposto = new FormSobreposto(
+                    () => AoClicarAlerta(this, EventArgs.Empty),
+                    Abrir,
+                    Sair);
+            }
+
+            Hide();
+            _sobreposto.Show();
         }
 
         private void Sair()
@@ -348,6 +379,7 @@ namespace BotaoAlerta
         {
             if (disposing)
             {
+                _sobreposto?.Dispose();
                 _esperaParaAbrir?.Unregister(null);
                 _bandeja.Visible = false; // senão o ícone fica "fantasma" na bandeja
                 _bandeja.ContextMenuStrip.Dispose();
