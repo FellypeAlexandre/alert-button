@@ -17,11 +17,13 @@ namespace BotaoAlerta
     {
         public const int Porta = 45800;
 
-        private const string Assinatura = "BotaoAlerta/1";
         private const int Tentativas = 3; // UDP pode perder pacotes; repetidos são ignorados pelo id
+        private const int CooldownSegundos = 5;
 
         private readonly object _trava = new object();
         private readonly Queue<string> _idsVistos = new Queue<string>();
+        private readonly Dictionary<string, DateTime> _ultimosAlertasPorOrigem = new Dictionary<string, DateTime>();
+        private readonly SegurancaRede _seguranca = new SegurancaRede();
         private Socket _receptor;
         private volatile bool _encerrado;
 
@@ -41,11 +43,11 @@ namespace BotaoAlerta
         /// <summary>Envia o alerta. Retorna false se não houver rede disponível.</summary>
         public async Task<bool> EnviarAsync(string usuario, string computador)
         {
-            var id = Guid.NewGuid().ToString("N");
+            string id = Guid.NewGuid().ToString("N");
             JaVisto(id); // marca como visto para ignorar o próprio alerta quando ele voltar
 
-            var dados = Encoding.UTF8.GetBytes(string.Join("\n", Assinatura, id, usuario, computador));
-            var enviado = false;
+            byte[] dados = _seguranca.Empacotar(id, usuario, computador);
+            bool enviado = false;
 
             for (var i = 0; i < Tentativas; i++)
             {
@@ -77,14 +79,17 @@ namespace BotaoAlerta
 
         private void Escutar()
         {
-            var buffer = new byte[1024];
+            byte[] buffer = new byte[4096];
             while (!_encerrado)
             {
                 try
                 {
                     EndPoint origem = new IPEndPoint(IPAddress.Any, 0);
-                    var tamanho = _receptor.ReceiveFrom(buffer, ref origem);
-                    Processar(Encoding.UTF8.GetString(buffer, 0, tamanho));
+                    int tamanho = _receptor.ReceiveFrom(buffer, ref origem);
+                    byte[] pacote = new byte[tamanho];
+                    Buffer.BlockCopy(buffer, 0, pacote, 0, tamanho);
+                    string ipOrigem = (origem as IPEndPoint)?.Address.ToString() ?? string.Empty;
+                    Processar(pacote, ipOrigem);
                 }
                 catch (ObjectDisposedException)
                 {
@@ -98,12 +103,41 @@ namespace BotaoAlerta
             }
         }
 
-        private void Processar(string mensagem)
+        private void Processar(byte[] pacote, string ipOrigem)
         {
-            var partes = mensagem.Split('\n');
-            if (partes.Length != 4 || partes[0] != Assinatura || JaVisto(partes[1])) return;
+            if (!_seguranca.TentarDesempacotar(pacote, out string id, out string usuario, out string computador))
+                return;
 
-            AlertaRecebido?.Invoke(partes[2], partes[3]);
+            if (JaVisto(id) || EmCooldown(ipOrigem, computador)) return;
+
+            AlertaRecebido?.Invoke(usuario, computador);
+        }
+
+        private bool EmCooldown(string ipOrigem, string computador)
+        {
+            string chave = ipOrigem + "|" + computador;
+            DateTime agora = DateTime.UtcNow;
+
+            lock (_trava)
+            {
+                if (_ultimosAlertasPorOrigem.TryGetValue(chave, out DateTime ultimo)
+                    && (agora - ultimo).TotalSeconds < CooldownSegundos)
+                {
+                    return true;
+                }
+
+                _ultimosAlertasPorOrigem[chave] = agora;
+                if (_ultimosAlertasPorOrigem.Count > 100)
+                {
+                    List<string> expirados = _ultimosAlertasPorOrigem
+                        .Where(kv => (agora - kv.Value).TotalSeconds >= CooldownSegundos)
+                        .Select(kv => kv.Key)
+                        .ToList();
+                    foreach (string item in expirados) _ultimosAlertasPorOrigem.Remove(item);
+                }
+
+                return false;
+            }
         }
 
         private bool JaVisto(string id)
