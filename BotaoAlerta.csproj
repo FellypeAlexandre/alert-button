@@ -10,6 +10,16 @@
     <Version>1.1.0</Version>
     <Product>Botão de Alerta</Product>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <CanalSegredo Condition="'$(CanalSegredo)' == ''">$(CANAL_SEGREDO)</CanalSegredo>
+    <CanalSegredo Condition="'$(CanalSegredo)' == ''">BotaoAlerta-Canal-Padrao-2026</CanalSegredo>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Security" />
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>CanalSegredo</_Parameter1>
+      <_Parameter2>$(CanalSegredo)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
 
 </Project>
